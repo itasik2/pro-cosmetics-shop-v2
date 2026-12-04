@@ -236,7 +236,7 @@ export async function resetNeedsReviewAttempts() {
 export async function getCatalogImageNormalizationCounts() {
   const products = await prisma.product.findMany({
     where: { enrichmentStatus: { not: "MERGED" } },
-    select: { id: true, image: true, variants: true },
+    select: { id: true, image: true, variants: true, isPublished: true },
   });
   const attempts = await loadAttempts(products.map((product) => product.id));
 
@@ -248,10 +248,10 @@ export async function getCatalogImageNormalizationCounts() {
   let legacyCloudinary = 0;
   let missing = 0;
 
-  function countTarget(productId: string, targetKey: string, image: unknown) {
+  function countTarget(productId: string, targetKey: string, image: unknown, published: boolean) {
     if (targetKey === "primary" && !isHttpsImage(image)) missing += 1;
     if (isHttpsImage(image) && isLegacyCloudinaryPhoto(image)) legacyCloudinary += 1;
-    if (needsProductScaleUpgrade(image)) scalePending += 1;
+    if (published && needsProductScaleUpgrade(image)) scalePending += 1;
     if (isNormalizedProductImage(image)) {
       normalized += 1;
       return;
@@ -266,14 +266,14 @@ export async function getCatalogImageNormalizationCounts() {
   }
 
   for (const product of products) {
-    countTarget(product.id, "primary", product.image);
+    countTarget(product.id, "primary", product.image, product.isPublished);
 
     const variants = normalizeVariants(product.variants);
     for (let index = 0; index < variants.length; index += 1) {
       countTarget(
         product.id,
         variantTargetKey(variants[index], index),
-        variants[index].image,
+        variants[index].image, product.isPublished,
       );
     }
   }
