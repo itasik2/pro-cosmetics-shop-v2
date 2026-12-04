@@ -49,14 +49,42 @@ async function sourceDetails(bytes: Buffer) {
   return { contentType: MIME[format], extension: EXT[format], width: metadata.width, height: metadata.height };
 }
 
-/** Places a product photo or transparent cutout on the standard white WebP canvas. */
+/** Prefer the original cutout alpha mask over color trimming.
+ * White packaging on a white canvas must not lose its real boundaries. */
 export async function localCatalogDerivative(bytes: Buffer): Promise<Buffer> {
+  const oriented = await imageReader(bytes).rotate().toBuffer();
+  const alpha = await imageReader(oriented).ensureAlpha().extractChannel(3)
+    .raw().toBuffer({ resolveWithObject: true });
+  let minX = alpha.info.width, minY = alpha.info.height;
+  let maxX = -1, maxY = -1, transparentPixels = 0;
+  for (let y = 0; y < alpha.info.height; y += 1) {
+    for (let x = 0; x < alpha.info.width; x += 1) {
+      const opacity = alpha.data[y * alpha.info.width + x];
+      if (opacity < 16) transparentPixels += 1;
+      if (opacity < 40) continue;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  const hasSubjectMask =
+    transparentPixels > alpha.info.width * alpha.info.height * 0.01 &&
+    maxX >= minX && maxY >= minY;
   let cropped: Buffer;
-  try {
-    cropped = await imageReader(bytes).rotate().flatten({ background: WHITE })
-      .trim({ background: WHITE, threshold: 8 }).toBuffer();
-  } catch {
-    cropped = await imageReader(bytes).rotate().flatten({ background: WHITE }).toBuffer();
+  if (hasSubjectMask) {
+    cropped = await imageReader(oriented).extract({
+      left: minX, top: minY, width: maxX - minX + 1, height: maxY - minY + 1,
+    }).flatten({ background: WHITE }).toBuffer();
+  } else {
+    // Opaque supplier images still benefit from trimming their white margins.
+    const flattened = await imageReader(oriented).flatten({ background: WHITE }).toBuffer();
+    try {
+      cropped = await imageReader(flattened)
+        .trim({ background: WHITE, threshold: 8 }).toBuffer();
+    } catch {
+      cropped = flattened;
+    }
   }
   const { data, info } = await imageReader(cropped)
     .resize(CONTENT, CONTENT, { fit: "inside" }).toBuffer({ resolveWithObject: true });
@@ -72,12 +100,17 @@ export async function localCatalogDerivative(bytes: Buffer): Promise<Buffer> {
 
 export async function uploadProductImageToBlob(
   bytes: Buffer,
-  options: { removeBackground?: boolean } = {},
+  options: { removeBackground?: boolean; existingOriginalUrl?: string } = {},
 ): Promise<ProductImageNormalizationResult> {
   if (!blobMediaEnabled()) throw new Error("blob_storage_not_configured");
   const meta = await sourceDetails(bytes);
   const unique = randomUUID();
-  const originalUrl = await saveBlob(
+  // Rescaling a saved photo should not duplicate its preserved original.
+  const existingOriginalUrl = options.existingOriginalUrl;
+  if (existingOriginalUrl && !/^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\/pro-cosmetics\/products\/originals\/[^?#]+$/i.test(existingOriginalUrl)) {
+    throw new Error("invalid_existing_product_original");
+  }
+  const originalUrl = existingOriginalUrl || await saveBlob(
     "pro-cosmetics/products/originals/" + unique + "." + meta.extension,
     bytes, meta.contentType,
   );
@@ -93,7 +126,7 @@ export async function uploadProductImageToBlob(
       }
     }
     const processedBytes = await localCatalogDerivative(cutout ?? bytes);
-    const directory = cutout ? "background-removed" : "drafts";
+    const directory = cutout ? "background-removed/scale-v2" : "drafts";
     const displayUrl = await saveBlob(
       "pro-cosmetics/products/" + directory + "/" + unique + ".webp",
       processedBytes, "image/webp",

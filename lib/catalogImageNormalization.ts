@@ -75,6 +75,20 @@ function needsNormalization(value: unknown) {
   return isHttpsImage(value) && !isNormalizedProductImage(value);
 }
 
+/** Only old, successfully prepared Blob images need an explicit scale upgrade. */
+export function needsProductScaleUpgrade(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\/pro-cosmetics\/products\/background-removed\/[^/]+\.webp(?:\?.*)?$/i.test(value);
+}
+
+function preservedBlobOriginal(current: string, product: Parameters<typeof catalogPhotoSources>[1]) {
+  const saved = product.images.find((item) => item.url === current)?.sourceUrl;
+  return typeof saved === "string" &&
+    /^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\/pro-cosmetics\/products\/originals\/[^?#]+$/i.test(saved)
+    ? saved : null;
+}
+
+
 function isLegacyCloudinaryPhoto(url: string) {
   return blobMediaEnabled() && isCloudinaryPhoto(url);
 }
@@ -222,20 +236,22 @@ export async function resetNeedsReviewAttempts() {
 export async function getCatalogImageNormalizationCounts() {
   const products = await prisma.product.findMany({
     where: { enrichmentStatus: { not: "MERGED" } },
-    select: { id: true, image: true, variants: true },
+    select: { id: true, image: true, variants: true, isPublished: true },
   });
   const attempts = await loadAttempts(products.map((product) => product.id));
 
   let normalized = 0;
+  let scalePending = 0;
   let remaining = 0;
   let retryPending = 0;
   let needsReview = 0;
   let legacyCloudinary = 0;
   let missing = 0;
 
-  function countTarget(productId: string, targetKey: string, image: unknown) {
+  function countTarget(productId: string, targetKey: string, image: unknown, published: boolean) {
     if (targetKey === "primary" && !isHttpsImage(image)) missing += 1;
     if (isHttpsImage(image) && isLegacyCloudinaryPhoto(image)) legacyCloudinary += 1;
+    if (published && needsProductScaleUpgrade(image)) scalePending += 1;
     if (isNormalizedProductImage(image)) {
       normalized += 1;
       return;
@@ -250,19 +266,19 @@ export async function getCatalogImageNormalizationCounts() {
   }
 
   for (const product of products) {
-    countTarget(product.id, "primary", product.image);
+    countTarget(product.id, "primary", product.image, product.isPublished);
 
     const variants = normalizeVariants(product.variants);
     for (let index = 0; index < variants.length; index += 1) {
       countTarget(
         product.id,
         variantTargetKey(variants[index], index),
-        variants[index].image,
+        variants[index].image, product.isPublished,
       );
     }
   }
 
-  return { normalized, remaining, retryPending, needsReview, legacyCloudinary, missing };
+  return { normalized, scalePending, remaining, retryPending, needsReview, legacyCloudinary, missing };
 }
 
 export async function normalizeCatalogImageBatch(maxImages = 3, recoverCloudinary = false) {
@@ -486,6 +502,134 @@ export async function normalizeCatalogImageBatch(maxImages = 3, recoverCloudinar
     normalized: counts.normalized,
     legacyCloudinary: counts.legacyCloudinary,
     missing: counts.missing,
+    results,
+  };
+}
+
+/** Explicit admin-only upgrade of legacy prepared photos.
+ * Skips already upgraded photos and preserves every existing URL until a
+ * new derivative has been stored and the corresponding DB row is updated.
+ * Never called from cron; retries use the established attempt budget.
+ */
+export async function rescaleCatalogImageBatch(maxImages = 5) {
+  const limit = Math.max(1, Math.min(5, Math.trunc(maxImages) || 5));
+  const results: Array<{
+    productId: string; productName: string; target: "primary" | "variant";
+    variantId?: string; status: "processed" | "failed" | "needs_review";
+    attempts?: number; error?: string;
+  }> = [];
+  let handled = 0;
+  const pageSize = 200;
+  for await (const products of paginateImageNormalizationProducts(
+    (cursor) => prisma.product.findMany({
+      where: { isPublished: true, enrichmentStatus: { not: "MERGED" } },
+      orderBy: { id: "asc" },
+      take: pageSize,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: { id: true, name: true, image: true, variants: true, ...photoSourcesSelect },
+    }),
+    pageSize,
+  )) {
+    const attempts = await loadAttempts(products.map((item) => item.id));
+    for (const product of products) {
+      const variants = normalizeVariants(product.variants);
+      const targets = [
+        { target: "primary" as const, targetKey: "rescale:primary", image: product.image, variantIndex: -1 },
+        ...variants.map((variant, index) => ({
+          target: "variant" as const,
+          targetKey: "rescale:" + variantTargetKey(variant, index),
+          image: variant.image,
+          variantIndex: index,
+        })),
+      ];
+      for (const target of targets) {
+        if (handled >= limit) break;
+        if (!needsProductScaleUpgrade(target.image)) continue;
+        const oldUrl = target.image;
+        const state = attemptState(attempts.get(attemptMapKey(product.id, target.targetKey, oldUrl)));
+        if (state !== "ready") continue;
+        handled += 1;
+        const variantId = target.variantIndex >= 0 && typeof variants[target.variantIndex]?.id === "string"
+          ? variants[target.variantIndex].id as string : undefined;
+        try {
+          const original = preservedBlobOriginal(oldUrl, product);
+          if (!original) throw new Error("Нет сохранённого оригинала для изменения масштаба");
+          const normalized = await normalizeProductImage(original, { reuseOriginalUrl: true });
+          if (!normalized.processedUrl || !normalized.url.includes("/background-removed/scale-v2/")) {
+            throw new Error(normalized.error || "image_scale_normalization_failed");
+          }
+          await prisma.$transaction(async (tx) => {
+            if (target.target === "primary") {
+              const updated = await tx.product.updateMany({
+                where: { id: product.id, image: oldUrl },
+                data: { image: normalized.url },
+              });
+              if (!updated.count) throw new Error("Основное фото было изменено другим запросом");
+              await tx.productImage.updateMany({
+                where: { productId: product.id }, data: { isPrimary: false },
+              });
+              await tx.productImage.create({
+                data: {
+                  productId: product.id, url: normalized.url,
+                  sourceUrl: original, sourceDomain: hostname(original),
+                  width: normalized.width, height: normalized.height, isPrimary: true,
+                },
+              });
+            } else {
+              const latest = await tx.product.findUniqueOrThrow({
+                where: { id: product.id }, select: { variants: true, updatedAt: true },
+              });
+              const current = normalizeVariants(latest.variants);
+              const match = current.findIndex((variant, index) =>
+                "rescale:" + variantTargetKey(variant, index) === target.targetKey &&
+                variant.image === oldUrl);
+              if (match < 0) throw new Error("Фото варианта было изменено другим запросом");
+              current[match] = { ...current[match], image: normalized.url };
+              const updated = await tx.product.updateMany({
+                where: { id: product.id, updatedAt: latest.updatedAt },
+                data: { variants: current as Prisma.InputJsonValue },
+              });
+              if (!updated.count) throw new Error("Варианты уже обновлены другим запросом");
+              await tx.productImage.upsert({
+                where: { productId_url: { productId: product.id, url: normalized.url } },
+                update: {},
+                create: {
+                  productId: product.id, url: normalized.url, sourceUrl: original,
+                  sourceDomain: hostname(original), width: normalized.width,
+                  height: normalized.height,
+                },
+              });
+            }
+          });
+          await clearAttempt(product.id, target.targetKey, oldUrl);
+          results.push({
+            productId: product.id, productName: product.name,
+            target: target.target, variantId, status: "processed",
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message.slice(0, 300) : "rescale_failed";
+          const attempt = await recordFailure({
+            productId: product.id, targetKey: target.targetKey,
+            sourceUrl: oldUrl, error: message,
+          });
+          results.push({
+            productId: product.id, productName: product.name,
+            target: target.target, variantId,
+            status: attempt.status === "NEEDS_REVIEW" ? "needs_review" : "failed",
+            attempts: attempt.attempts, error: message,
+          });
+        }
+      }
+      if (handled >= limit) break;
+    }
+    if (handled >= limit) break;
+  }
+  const counts = await getCatalogImageNormalizationCounts();
+  return {
+    processed: results.filter((item) => item.status === "processed").length,
+    failed: results.filter((item) => item.status === "failed").length,
+    movedToReview: results.filter((item) => item.status === "needs_review").length,
+    scalePending: counts.scalePending,
     results,
   };
 }

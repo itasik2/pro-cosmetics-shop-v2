@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 type Status = {
   remaining: number;
   normalized: number;
+  scalePending: number;
   retryPending: number;
   needsReview: number;
   legacyCloudinary: number;
@@ -38,6 +39,7 @@ function safeStatus(value: Partial<Status>): Status {
   return {
     remaining: Math.max(0, Number(value.remaining) || 0),
     normalized: Math.max(0, Number(value.normalized) || 0),
+    scalePending: Math.max(0, Number(value.scalePending) || 0),
     retryPending: Math.max(0, Number(value.retryPending) || 0),
     needsReview: Math.max(0, Number(value.needsReview) || 0),
     legacyCloudinary: Math.max(0, Number(value.legacyCloudinary) || 0),
@@ -49,6 +51,7 @@ export default function ImageNormalizationClient() {
   const [status, setStatus] = useState<Status>({
     remaining: 0,
     normalized: 0,
+    scalePending: 0,
     retryPending: 0,
     needsReview: 0,
     legacyCloudinary: 0,
@@ -71,11 +74,11 @@ export default function ImageNormalizationClient() {
     void refresh().catch((error) => setMessage(error.message));
   }, []);
 
-  async function processBatch(resetNeedsReview = false) {
+  async function processBatch(resetNeedsReview = false, rescaleProcessed = false) {
     const response = await fetch("/api/admin/products/normalize-images", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ limit: 5, resetNeedsReview }),
+      body: JSON.stringify({ limit: 5, resetNeedsReview, rescaleProcessed }),
     });
     const data = (await readJson(response)) as BatchResult & { error?: string };
     if (!response.ok) {
@@ -161,6 +164,43 @@ export default function ImageNormalizationClient() {
     }
   }
 
+  async function runScaleBatch() {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await processBatch(false, true);
+      setMessage(`Масштаб обновлён: ${result.processed}. Ошибок: ${result.failed}. Осталось старых изображений: ${result.scalePending}.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Не удалось изменить масштаб.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runAllScaleBatches() {
+    if (busy || status.scalePending <= 0) return;
+    if (!confirm("Пересоздать обработанные фотографии с одинаковым масштабом товара? Исходники и текущие изображения сохраняются. Обрабатываем партиями по 5.")) return;
+    setBusy(true);
+    setLastResults([]);
+    let completed = 0, errors = 0, pending = status.scalePending;
+    try {
+      for (let batch = 0; batch < 200 && pending > 0; batch += 1) {
+        const result = await processBatch(false, true);
+        completed += result.processed;
+        errors += result.failed + result.movedToReview;
+        pending = result.scalePending;
+        setMessage(`Масштаб исправлен: ${completed}. Ошибок: ${errors}. Осталось: ${pending}.`);
+        if (result.processed === 0 && result.failed === 0 && result.movedToReview === 0) break;
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Обработка остановлена.");
+    } finally {
+      await refresh().catch(() => {});
+      setBusy(false);
+    }
+  }
+
   async function retryNeedsReview() {
     if (busy || status.needsReview <= 0) return;
     if (!confirm("Сбросить счётчик ошибок для изображений, требующих проверки, и дать им ещё одну попытку?")) {
@@ -211,6 +251,9 @@ export default function ImageNormalizationClient() {
       </div>
 
       <p className="text-sm text-gray-600">
+        Требуют обновления масштаба: {status.scalePending}. Уже подготовленные файлы не меняются автоматически.
+      </p>
+      <p className="text-sm text-gray-600">
         Старых ссылок Cloudinary: {status.legacyCloudinary}. Без HTTPS-фото в основной карточке: {status.missing}.
       </p>
 
@@ -249,6 +292,22 @@ export default function ImageNormalizationClient() {
           className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-50"
         >
           Нормализовать весь каталог
+        </button>
+        <button
+          type="button"
+          disabled={busy || status.scalePending <= 0}
+          onClick={runScaleBatch}
+          className="rounded-xl border bg-white px-4 py-2 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50"
+        >
+          Выровнять масштаб 5 фото
+        </button>
+        <button
+          type="button"
+          disabled={busy || status.scalePending <= 0}
+          onClick={runAllScaleBatches}
+          className="rounded-xl border bg-white px-4 py-2 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50"
+        >
+          Выровнять масштаб всего каталога
         </button>
         <button
           type="button"

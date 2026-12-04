@@ -214,7 +214,7 @@ async function normalizeCloudinaryProductImage(
 /** Normalize and store new catalog photos independently of Cloudinary. */
 export async function normalizeProductImage(
   source: Buffer | string,
-  options?: { folder?: string },
+  options?: { folder?: string; reuseOriginalUrl?: boolean },
 ): Promise<ProductImageNormalizationResult> {
   if (!blobMediaEnabled()) return normalizeCloudinaryProductImage(source, options);
 
@@ -231,5 +231,10 @@ export async function normalizeProductImage(
     bytes = fetched.buffer;
   }
 
-  return uploadProductImageToBlob(bytes, { removeBackground: productImageNormalizationEnabled() });
+  const existingOriginalUrl = options?.reuseOriginalUrl && typeof source === "string" &&
+    /^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\/pro-cosmetics\/products\/originals\/[^?#]+$/i.test(source)
+    ? source : undefined;
+  return uploadProductImageToBlob(bytes, {
+    removeBackground: productImageNormalizationEnabled(), existingOriginalUrl,
+  });
 }
