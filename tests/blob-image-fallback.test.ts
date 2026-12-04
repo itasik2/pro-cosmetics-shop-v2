@@ -65,3 +65,23 @@ test("Existing supplier source photo is used if suspended Cloudinary photos fail
   assert.match(batch, /imageSourceUrl: product\.imageSourceUrl, images: product\.images/);
   assert.match(select, /imageSourceUrl: true/);
 });
+
+test("pale transparent product is scaled using alpha instead of being lost on white", async () => {
+  const cutout = await sharp({
+    create: { width: 180, height: 400, channels: 4, background: "#fafafa" },
+  }).extend({
+    left: 210, right: 210, top: 100, bottom: 100,
+    background: { r: 0, g: 0, b: 0, alpha: 0 },
+  }).png().toBuffer();
+  const result = await localCatalogDerivative(cutout);
+  const metadata = await sharp(result).metadata();
+  assert.equal(metadata.width, 1200);
+  assert.equal(metadata.height, 1200);
+  const { data, info } = await sharp(result).raw().toBuffer({ resolveWithObject: true });
+  let height = 0;
+  for (let y = 0; y < info.height; y += 1) {
+    const pos = (y * info.width + Math.floor(info.width / 2)) * info.channels;
+    if (data[pos] < 254) height += 1;
+  }
+  assert.ok(height >= 870, `expected a 960px tall product, got ${height}px`);
+});
