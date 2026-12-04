@@ -86,3 +86,15 @@ test("pale transparent product is scaled using alpha instead of being lost on wh
   }
   assert.ok(height >= 870, `expected a 960px tall product, got ${height}px`);
 });
+
+test("admin photo workflow runs automatic background and scale normalization with one primary action", () => {
+  const client = readFileSync(join(process.cwd(),
+    "app/admin/(private)/image-normalization/ImageNormalizationClient.tsx"), "utf8");
+  assert.match(client, /Автоматически обработать все фото/);
+  assert.match(client, /удаление фона, обрезка пустых краёв/);
+  assert.match(client, /единый масштаб, центрирование, белый фон/);
+  assert.ok(client.includes('processBatch(phase === "rescale")'));
+  assert.match(client, /phase = "new"/);
+  assert.ok(client.includes("stopRequested.current"));
+  assert.doesNotMatch(client, /Нормализовать весь каталог|Выровнять масштаб 5 фото|Обработать 5 изображений/);
+});
