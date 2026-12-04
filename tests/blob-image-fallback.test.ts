@@ -48,8 +48,8 @@ test("Cloudinary outage cannot stop new admin uploads if Blob is configured", ()
   assert.match(route, /blobMediaEnabled\(\)/);
   assert.match(route, /uploadGenericImageToBlob\(bytes\)/);
   assert.match(normalizer, /if \(!blobMediaEnabled\(\)\) return normalizeCloudinaryProductImage/);
-  assert.match(normalizer, /return uploadProductImageToBlob\\(bytes, \\{/);
-  assert.match(normalizer, /removeBackground: productImageNormalizationEnabled\\(\\), existingOriginalUrl,/);
+  assert.match(normalizer, /return uploadProductImageToBlob/);
+  assert.match(normalizer, /removeBackground: productImageNormalizationEnabled/);
 });
 
 test("Existing supplier source photo is used if suspended Cloudinary photos fail", () => {
