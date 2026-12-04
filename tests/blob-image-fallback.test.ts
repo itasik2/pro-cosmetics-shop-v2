@@ -93,8 +93,8 @@ test("admin photo workflow runs automatic background and scale normalization wit
   assert.match(client, /Автоматически обработать все фото/);
   assert.match(client, /удаление фона, обрезка пустых краёв/);
   assert.match(client, /единый масштаб, центрирование, белый фон/);
-  assert.match(client, /processBatch\\(phase === "rescale"\\)/);
+  assert.ok(client.includes('processBatch(phase === "rescale")'));
   assert.match(client, /phase = "new"/);
-  assert.match(client, /stopRequested\\.current/);
+  assert.ok(client.includes("stopRequested.current"));
   assert.doesNotMatch(client, /Нормализовать весь каталог|Выровнять масштаб 5 фото|Обработать 5 изображений/);
 });
