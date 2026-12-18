@@ -30,32 +30,39 @@ async function run(req: Request) {
   const forbidden = authorize(req);
   if (forbidden) return forbidden;
 
-  try {
-    const archivedOrders = await archiveOldOrders();
-    const monitor = await runSiteMonitor();
-    const orderNotifications = await retryPendingOrderNotifications();
-    const messengerNotifications = await retryPendingMessengerNotifications();
-    const stockAlerts = await processPendingStockAlerts();
-    const expiredOrders = await cancelExpiredPrepaymentOrders();
-    return NextResponse.json({
-      ok: true,
-      healthy: monitor.result.isHealthy,
-      responseTimeMs: monitor.result.responseTimeMs,
-      checks: monitor.result.checks,
-      notification: monitor.notification?.status || null,
-      orderNotifications,
-      messengerNotifications,
-      stockAlerts,
-      expiredOrders,
-      archivedOrders,
-    });
-  } catch (error) {
-    console.error("SITE MONITOR CRON ERROR", error);
-    return NextResponse.json(
-      { error: "site_monitor_failed" },
-      { status: 500 },
-    );
+  // A failed monitoring or notification task must not prevent order maintenance.
+  // Keep the jobs sequential to avoid concurrent writes to the same orders.
+  const failedTasks: string[] = [];
+  async function task<T>(name: string, execute: () => Promise<T>): Promise<T | null> {
+    try {
+      return await execute();
+    } catch {
+      failedTasks.push(name);
+      console.error("SITE MONITOR TASK FAILED", name);
+      return null;
+    }
   }
+
+  const archivedOrders = await task("archiveOldOrders", archiveOldOrders);
+  const monitor = await task("runSiteMonitor", runSiteMonitor);
+  const orderNotifications = await task("retryPendingOrderNotifications", retryPendingOrderNotifications);
+  const messengerNotifications = await task("retryPendingMessengerNotifications", retryPendingMessengerNotifications);
+  const stockAlerts = await task("processPendingStockAlerts", processPendingStockAlerts);
+  const expiredOrders = await task("cancelExpiredPrepaymentOrders", cancelExpiredPrepaymentOrders);
+
+  return NextResponse.json({
+    ok: failedTasks.length === 0,
+    healthy: monitor?.result.isHealthy ?? null,
+    responseTimeMs: monitor?.result.responseTimeMs ?? null,
+    checks: monitor?.result.checks ?? [],
+    notification: monitor?.notification?.status || null,
+    orderNotifications,
+    messengerNotifications,
+    stockAlerts,
+    expiredOrders,
+    archivedOrders,
+    failedTasks,
+  }, { status: failedTasks.length ? 500 : 200 });
 }
 
 export async function GET(req: Request) {

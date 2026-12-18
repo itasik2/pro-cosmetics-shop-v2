@@ -18,28 +18,46 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/ask",
   ].map((path) => ({
     url: `${baseUrl}${path || "/"}`,
-    lastModified: new Date(),
     changeFrequency: "weekly",
     priority: path === "" ? 1 : 0.7,
   }));
 
-  const productRows = await prisma.product.findMany({
-    where: {
-      isPublished: true,
-      enrichmentStatus: { not: "MERGED" },
-    },
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      updatedAt: true,
-      supplierId: true,
-      volumeValue: true,
-      volumeUnit: true,
-      variants: true,
-      brand: { select: { name: true } },
-    },
-  });
+  // Independent reads can run concurrently without changing sitemap contents.
+  const [productRows, posts, brands] = await Promise.all([
+    prisma.product.findMany({
+      where: {
+        isPublished: true,
+        enrichmentStatus: { not: "MERGED" },
+      },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        updatedAt: true,
+        supplierId: true,
+        volumeValue: true,
+        volumeUnit: true,
+        variants: true,
+        brand: { select: { name: true } },
+      },
+    }),
+    prisma.post.findMany({
+      select: { slug: true, updatedAt: true },
+    }),
+    prisma.brand.findMany({
+      where: {
+        isActive: true,
+        products: {
+          some: {
+            isPublished: true,
+            enrichmentStatus: { not: "MERGED" },
+          },
+        },
+      },
+      select: { slug: true, updatedAt: true },
+    }),
+  ]);
+
   const products = collapseRepresentedProductCards(productRows);
 
   const productRoutes: MetadataRoute.Sitemap = products.map((product) => ({
@@ -49,29 +67,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  const posts = await prisma.post.findMany({
-    select: { slug: true, updatedAt: true },
-  });
-
   const postRoutes: MetadataRoute.Sitemap = posts.map((post) => ({
     url: `${baseUrl}/blog/${post.slug}`,
     lastModified: post.updatedAt,
     changeFrequency: "weekly",
     priority: 0.6,
   }));
-
-  const brands = await prisma.brand.findMany({
-    where: {
-      isActive: true,
-      products: {
-        some: {
-          isPublished: true,
-          enrichmentStatus: { not: "MERGED" },
-        },
-      },
-    },
-    select: { slug: true, updatedAt: true },
-  });
 
   const brandRoutes: MetadataRoute.Sitemap = brands.map((brand) => ({
     url: `${baseUrl}/brand/${brand.slug}`,

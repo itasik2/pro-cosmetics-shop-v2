@@ -265,6 +265,7 @@ export default async function AdminOrderDetailPage(props: { params: Promise<{ id
         orderId={order.id}
         returnTo={returnTo}
         paymentStatus={String(order.paymentStatus)}
+        paymentMethod={String(order.paymentMethod)}
         shippingServiceCode={order.shippingServiceCode}
         shippingStatus={order.shippingStatus}
         trackingNumber={order.trackingNumber}
