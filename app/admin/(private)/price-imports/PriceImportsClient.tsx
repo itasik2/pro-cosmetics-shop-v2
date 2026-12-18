@@ -316,6 +316,24 @@ export default function PriceImportsClient({
     );
   }
 
+  function skipManualReviewRows() {
+    if (!current || current.status !== "REVIEW" || !manualReviewCount) return;
+    if (!confirm(`Отметить ${manualReviewCount} строк для пропуска? Цены и товары по этим строкам не изменятся. Для сохранения нажмите «Сохранить выбор» или «Завершить проверку».`)) return;
+    setCurrent((value) =>
+      value && value.id === current.id
+        ? {
+            ...value,
+            rows: value.rows.map((row) =>
+              !row.appliedAt && row.action === "MANUAL_REVIEW"
+                ? { ...row, action: "SKIP", selected: false }
+                : row,
+            ),
+          }
+        : value,
+    );
+    setMessage("Строки отмечены для пропуска. Сохраните выбор или завершите проверку.");
+  }
+
   async function saveRows(showMessage = true) {
     if (!current) return false;
     setSaving(true);
@@ -407,7 +425,7 @@ export default function PriceImportsClient({
         throw new Error(data?.message || data?.error || String(res.status));
       setCurrent(data.import);
       setMessage(
-        `Готово: создано ${data.import.createdRows}, обновлено ${data.import.updatedRows}, ошибок ${data.import.errorRows}. Ожидают подтверждения снижений: ${data.import.reconciliation?.decreases || 0}.`,
+        `${data.import.status === "APPLIED" ? "Прайс завершён" : "Часть строк обработана"}: создано ${data.import.createdRows}, обновлено ${data.import.updatedRows}, ошибок ${data.import.errorRows}. Осталось обработать: ${data.import.rows.filter((row: ImportRow) => !row.appliedAt && !["SKIP", "ERROR"].includes(row.action)).length}.`,
       );
       window.dispatchEvent(new Event("products-changed"));
       await loadImports();
@@ -428,6 +446,14 @@ export default function PriceImportsClient({
       ).length ?? 0,
     [current],
   );
+  const appliedCount = current?.rows.filter((row) => Boolean(row.appliedAt)).length ?? 0;
+  const pendingCount = current?.rows.filter(
+    (row) => !row.appliedAt && !["SKIP", "ERROR"].includes(row.action),
+  ).length ?? 0;
+  const manualReviewCount = current?.rows.filter(
+    (row) => !row.appliedAt && row.action === "MANUAL_REVIEW",
+  ).length ?? 0;
+
   const canFinishReview = Boolean(
     current &&
       current.rows.every(
@@ -475,9 +501,7 @@ export default function PriceImportsClient({
         (rowFilter === "APPLIED" && row.appliedAt) ||
         (rowFilter === "REVIEW" &&
           !row.appliedAt &&
-          !["SKIP", "APPLIED", "INCREASE", "UNCHANGED"].includes(
-            row.priceDecision?.kind || "",
-          )),
+          !["SKIP", "ERROR"].includes(row.action)),
     ) || [];
 
   return (
@@ -837,6 +861,26 @@ export default function PriceImportsClient({
                 </button>
               </div>
             )}
+
+          {current.status === "REVIEW" && (
+            <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm">
+              <p className="font-semibold">Применено: {appliedCount} из {current.totalRows}. Осталось обработать: {pendingCount}.</p>
+              <p>Снятие галочки не завершает проверку. Оставшиеся строки нужно применить или явно отметить для пропуска.</p>
+              {pendingCount > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-secondary text-sm" onClick={() => setRowFilter("REVIEW")}>
+                    Показать оставшиеся ({pendingCount})
+                  </button>
+                  {manualReviewCount > 0 && (
+                    <button type="button" className="btn-secondary text-sm" disabled={busy || saving || applying} onClick={skipManualReviewRows}>
+                      Отметить ручную проверку для пропуска ({manualReviewCount})
+                    </button>
+                  )}
+                </div>
+              )}
+              {canFinishReview && <p>Все строки обработаны или отмечены для пропуска. Нажмите «Завершить проверку».</p>}
+            </div>
+          )}
 
           {current.reconciliation && (
             <PriceImportSummary report={current.reconciliation} />
