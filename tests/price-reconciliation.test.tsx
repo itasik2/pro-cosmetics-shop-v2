@@ -647,3 +647,25 @@ test("automatic price updates do not assign a new image from the price list", as
   assert.equal(f.state.products[0].variants[0].image, undefined);
   assert.equal(f.state.products[0].image, "/own-photo.jpg");
 });
+
+test("unchecked manual review rows remain pending until explicitly skipped", async () => {
+  const f = fixture();
+  f.state.rows.push({
+    ...row("UNKNOWN", 500, "manual"),
+    action: "MANUAL_REVIEW",
+    selected: false,
+    productId: null,
+  });
+  await applyPriceImport({ importId: "new" }, f.dependencies);
+  assert.equal(f.state.imports[0].status, "REVIEW");
+  assert.ok(f.state.rows[0].appliedAt);
+  assert.equal(f.state.rows[1].appliedAt, null);
+  const products = structuredClone(f.state.products);
+  const histories = structuredClone(f.state.histories);
+  f.state.rows[1].action = "SKIP";
+  const result = await applyPriceImport({ importId: "new" }, f.dependencies);
+  assert.equal(result.import?.status, "APPLIED");
+  assert.equal(f.state.imports[0].skippedRows, 1);
+  assert.deepEqual(f.state.products, products);
+  assert.deepEqual(f.state.histories, histories);
+});
