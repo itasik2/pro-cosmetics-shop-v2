@@ -1,9 +1,11 @@
 import { isQazPostApiConfigured, qazPostTrackingUrl } from "@/lib/shipping/qazpost";
+import { isOrderFulfillmentAllowed } from "@/lib/orderFulfillmentPolicy";
 
 type Props = {
   orderId: string;
   returnTo: string;
   paymentStatus: string;
+  paymentMethod: string;
   shippingServiceCode?: string | null;
   shippingStatus?: string | null;
   trackingNumber?: string | null;
@@ -154,7 +156,7 @@ export default function QazPostShippingPanel(props: Props) {
           <input type="hidden" name="action" value="mark_shipped" />
           <button
             type="submit"
-            disabled={props.paymentStatus !== "PAID" && props.paymentStatus !== "REFUNDED"}
+            disabled={!isOrderFulfillmentAllowed({ paymentMethod: props.paymentMethod, paymentStatus: props.paymentStatus, orderStatus: "SHIPPED" })}
             className="rounded-xl border bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50"
           >
             Передать в отправку
