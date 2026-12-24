@@ -60,3 +60,16 @@ test("different available variants remain separate order lines", async () => {
   assert.equal(built.total, 14000);
   assert.deepEqual(built.items.map((item) => item.variantId), ["small", "large"]);
 });
+
+import { resolveMeasuredPackages } from "../lib/shipping/packageProfiles";
+test("shipping uses measured variants and refuses missing profiles or guessed cartons",()=>{
+ const profile={productId:"cream",variantKey:"small",weightGrams:250,lengthMm:150,widthMm:100,heightMm:100};
+ const line={productId:"cream",variantId:"small",qty:2};
+ const ready=resolveMeasuredPackages([line],[profile]);
+ assert.equal(ready.status,"ready");assert.equal(ready.packages.length,2);
+ assert.equal(resolveMeasuredPackages([{...line,variantId:"large"}],[profile]).status,"manual");
+ assert.equal(resolveMeasuredPackages([line],[{...profile,variantKey:""}]).status,"manual");
+ assert.equal(resolveMeasuredPackages([line],[{...profile,weightGrams:0}]).status,"manual");
+ assert.equal(resolveMeasuredPackages([{...line,qty:51}],[profile]).status,"manual");
+ assert.equal(resolveMeasuredPackages([line,{...line,variantId:"large"}],[profile]).packages.length,0);
+});

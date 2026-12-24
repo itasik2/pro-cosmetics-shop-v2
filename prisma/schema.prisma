@@ -89,6 +89,7 @@ model Product {
   enrichmentJobs     EnrichmentJob[]
   enrichmentProposals ProductEnrichmentProposal[]
   stockAlerts        StockAlert[]
+  shippingPackages   ProductShippingPackage[]
 
   @@unique([supplierId, supplierSku])
   @@index([isPublished, isPopular, popularityPinned, popularityScore], map: "Product_popularity_rank_idx")
@@ -565,4 +566,17 @@ model LocalizedContent {
 
   @@unique([key, locale])
   @@index([locale, status])
+}
+
+model ProductShippingPackage {
+  productId String
+  variantKey String @default("")
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  weightGrams Int
+  lengthMm Int
+  widthMm Int
+  heightMm Int
+  updatedAt DateTime @updatedAt
+
+  @@id([productId, variantKey])
 }
