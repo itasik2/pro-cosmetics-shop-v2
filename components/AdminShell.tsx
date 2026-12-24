@@ -36,6 +36,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           {link("/admin/blog", "Блог")}
           {link("/admin/translations", "Переводы")}
           {link("/admin/orders", "Заказы")}
+          {link("/admin/shipping", "Доставка")}
           {link("/admin/reviews", "Отзывы")}
           {link("/admin/brands", "Бренды")}
           {link("/admin/settings", "Настройки сайта")}
