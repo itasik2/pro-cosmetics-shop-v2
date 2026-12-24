@@ -1,4 +1,4 @@
-export type ShippingProviderCode = "QAZPOST" | "CDEK";
+export type ShippingProviderCode = "QAZPOST" | "CDEK" | "YANDEX";
 
 export type ShippingAddress = {
   address: string;
@@ -32,6 +32,7 @@ export type ShippingQuote = {
   estimatedDaysMin?: number | null;
   estimatedDaysMax?: number | null;
   pickupPointCode?: string | null;
+  estimatedArrivalMinutes?: number | null;
   raw?: unknown;
 };
 
