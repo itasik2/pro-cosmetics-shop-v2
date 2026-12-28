@@ -20,7 +20,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{q?:stri
  {products.map(p=>{
  const profiles=new Map(p.shippingPackages.map(v=>[packageKey(v.productId,v.variantKey),v]));
  const variants=normalizeVariants(p.variants);
- const rows=variants.length?variants.map(v=>({key:v.id,label:v.label+(v.sku?" · "+v.sku:"")})):[{key:"",label:"Основной товар"}];
+ const rows=[{key:"",label:variants.length?"Основной товар (без варианта)":"Основной товар"},...variants.map(v=>({key:v.id,label:v.label+(v.sku?" · "+v.sku:"")}))];
  return <article key={p.id} className="rounded-xl border p-3 space-y-3"><h2 className="font-semibold">{p.name} {p.supplierSku&&<small>{p.supplierSku}</small>}</h2>
  {rows.map(row=>{
  const profile=profiles.get(packageKey(p.id,row.key));

@@ -83,7 +83,6 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       where: { id: order.id },
       data: {
         status: "SHIPPED",
-        shippingProvider: "QAZPOST",
         shippingStatus: "SHIPPED",
         shippingUpdatedAt: now,
         shippedAt: order.status === "SHIPPED" ? undefined : now,
@@ -151,7 +150,6 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   await prisma.order.update({
     where: { id: order.id },
     data: {
-      shippingProvider: "QAZPOST",
       shippingServiceCode: serviceCode,
       shippingStatus,
       trackingNumber: trackingNumber || null,

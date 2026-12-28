@@ -73,3 +73,28 @@ test("shipping uses measured variants and refuses missing profiles or guessed ca
  assert.equal(resolveMeasuredPackages([{...line,qty:51}],[profile]).status,"manual");
  assert.equal(resolveMeasuredPackages([line,{...line,variantId:"large"}],[profile]).packages.length,0);
 });
+
+import { exactCart, checkoutPreviewInput } from "../lib/shipping/checkoutPreview";
+test("shipping preview rejects duplicates, clamped quantities, missing or replaced items",()=>{
+ const line={productId:"cream",variantId:"small",qty:2};
+ const requested=[{id:"cream:small",qty:2}];
+ assert.equal(exactCart(requested,[line]),true);
+ assert.equal(exactCart(requested,[{...line,qty:1}]),false);
+ assert.equal(exactCart(requested,[{...line,variantId:"large"}]),false);
+ assert.equal(exactCart(requested,[]),false);
+ assert.equal(exactCart([...requested,...requested],[line]),false);
+ assert.equal(exactCart([{id:"cream",qty:2},{id:"cream:base",qty:2}],[{...line,variantId:null}]),false);
+ assert.equal(checkoutPreviewInput.safeParse({countryCode:"KZ",city:"Павлодар",cart:[{id:"cream:small:bad",qty:1}]}).success,false);
+ assert.equal(checkoutPreviewInput.safeParse({countryCode:"KZ",city:"Павлодар",cart:requested,weightGrams:1}).success,false);
+});
+
+test("the base product has its own measured package even when variants exist", async ()=>{
+ const requested=[{id:"cream:base",qty:1}];
+ const built=await buildOrderFromCart(requested,fakeDb);
+ assert.equal(exactCart(requested,built.items),true);
+ const variant={productId:"cream",variantKey:"small",weightGrams:100,lengthMm:100,widthMm:100,heightMm:100};
+ assert.equal(resolveMeasuredPackages(built.items,[variant]).status,"manual");
+ const ready=resolveMeasuredPackages(built.items,[{...variant,variantKey:"",weightGrams:350},variant]);
+ assert.equal(ready.status,"ready");
+ assert.equal(ready.packages[0]?.weightGrams,350);
+});
