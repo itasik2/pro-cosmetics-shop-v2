@@ -98,3 +98,13 @@ test("the base product has its own measured package even when variants exist", a
  assert.equal(ready.status,"ready");
  assert.equal(ready.packages[0]?.weightGrams,350);
 });
+
+import { formatNationalPhone,normalizeCheckoutPhone } from "../lib/checkoutPhone";
+test("checkout phone normalizes local and pasted international numbers",()=>{
+ assert.equal(formatNationalPhone("+7 (700) 000-00-00"),"700 000 00 00");
+ assert.equal(normalizeCheckoutPhone("700 000 00 00"),"+77000000000");
+ assert.equal(normalizeCheckoutPhone("8 700 000 00 00"),"+77000000000");
+ assert.equal(normalizeCheckoutPhone("+7"),null);
+ assert.equal(normalizeCheckoutPhone("+1 700 000 00 00"),null);
+ assert.equal(normalizeCheckoutPhone("abc7000000000"),null);
+});

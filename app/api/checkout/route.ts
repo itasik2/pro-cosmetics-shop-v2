@@ -5,6 +5,7 @@ export const revalidate = 0;
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { normalizeCheckoutPhone } from "@/lib/checkoutPhone";
 import { buildOrderFromCart, makeOrderNumber } from "@/lib/order";
 import {
   recordCustomerNotificationResult,
@@ -20,7 +21,9 @@ import { createOrderAccessToken, orderAccessUrl } from "@/lib/orderAccess";
 const CheckoutSchema = z
   .object({
     customerName: z.string().min(2).max(80),
-    phone: z.string().min(6).max(30),
+    phone: z.string().min(6).max(30).refine(v=>normalizeCheckoutPhone(v)!==null),
+    city: z.string().trim().min(2).max(100).optional(),
+    addressDetails: z.string().trim().max(80).optional(),
     email: z.string().email().optional().or(z.literal("")),
     messenger: z.enum(["WHATSAPP", "TELEGRAM"]).optional(),
     messengerContact: z.string().max(120).optional().or(z.literal("")),
@@ -80,7 +83,7 @@ export async function POST(req: Request) {
   try {
     const data = CheckoutSchema.parse(await req.json().catch(() => ({})));
     const email = String(data.email || "").trim();
-    const phone = data.phone.trim();
+    const phone = normalizeCheckoutPhone(data.phone)!;
     const notificationChannel = email ? "EMAIL" : data.messenger!;
     const notificationContact = email
       ? email
@@ -88,9 +91,10 @@ export async function POST(req: Request) {
         ? String(data.messengerContact || "").trim() || phone
         : phone;
 
-    const address = String(data.address || "").trim();
+    const street = String(data.address || "").trim();
+    const address = [data.city,street,data.addressDetails].filter(Boolean).join(", ");
 
-    if (address.length < 5) {
+    if (street.length < 5 || address.length > 250) {
       return NextResponse.json(
         { error: "validation_error", message: "Укажите адрес доставки" },
         { status: 400 },
