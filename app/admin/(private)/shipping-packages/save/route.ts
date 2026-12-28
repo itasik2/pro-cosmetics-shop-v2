@@ -22,7 +22,7 @@ export async function POST(req:Request){
  const p=await tx.product.findUnique({where:{id:productId},select:{variants:true,isPublished:true}});
  if(!p?.isPublished)throw new Error("missing");
  const variants=normalizeVariants(p.variants);
- if(variantKey?!variants.some(v=>v.id===variantKey):variants.length>0)throw new Error("missing_variant");
+ if(variantKey&&!variants.some(v=>v.id===variantKey))throw new Error("missing_variant");
  await tx.productShippingPackage.upsert({where:{productId_variantKey:{productId,variantKey}},create:{productId,variantKey,...parsed.data},update:parsed.data});
  });
  return finish(true);

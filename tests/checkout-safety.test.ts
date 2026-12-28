@@ -87,3 +87,14 @@ test("shipping preview rejects duplicates, clamped quantities, missing or replac
  assert.equal(checkoutPreviewInput.safeParse({countryCode:"KZ",city:"Павлодар",cart:[{id:"cream:small:bad",qty:1}]}).success,false);
  assert.equal(checkoutPreviewInput.safeParse({countryCode:"KZ",city:"Павлодар",cart:requested,weightGrams:1}).success,false);
 });
+
+test("the base product has its own measured package even when variants exist", async ()=>{
+ const requested=[{id:"cream:base",qty:1}];
+ const built=await buildOrderFromCart(requested,fakeDb);
+ assert.equal(exactCart(requested,built.items),true);
+ const variant={productId:"cream",variantKey:"small",weightGrams:100,lengthMm:100,widthMm:100,heightMm:100};
+ assert.equal(resolveMeasuredPackages(built.items,[variant]).status,"manual");
+ const ready=resolveMeasuredPackages(built.items,[{...variant,variantKey:"",weightGrams:350},variant]);
+ assert.equal(ready.status,"ready");
+ assert.equal(ready.packages[0]?.weightGrams,350);
+});
