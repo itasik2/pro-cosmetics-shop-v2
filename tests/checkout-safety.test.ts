@@ -98,3 +98,20 @@ test("the base product has its own measured package even when variants exist", a
  assert.equal(ready.status,"ready");
  assert.equal(ready.packages[0]?.weightGrams,350);
 });
+
+import { signShippingQuote, verifyShippingQuote } from "../lib/shipping/quoteBinding";
+test("shipping quote binds price, carrier, destination, cart and package",()=>{
+ const context={countryCode:"KZ",city:"Павлодар",address:"Тестовый адрес",items:[{productId:"cream",variantId:"small",qty:1,unitPrice:6000}],packages:[{weightGrams:300,lengthMm:100,widthMm:100,heightMm:100}]};
+ const secret="test-only-secret-".repeat(3);
+ const token=signShippingQuote({provider:"CDEK",serviceCode:"136",priceKzt:1500},context,secret,1000);
+ assert.equal(verifyShippingQuote(token,context,secret,1001)?.priceKzt,1500);
+ assert.equal(verifyShippingQuote(token,{...context,address:"Другой адрес"},secret,1001),null);
+ assert.equal(verifyShippingQuote(token,{...context,items:[{...context.items[0],qty:2}]},secret,1001),null);
+ assert.equal(verifyShippingQuote(token,{...context,packages:[{...context.packages[0],weightGrams:301}]},secret,1001),null);
+ assert.equal(verifyShippingQuote(token,context,secret,301000),null);
+ const [body,sig]=token.split(".");
+ const modified=JSON.parse(Buffer.from(body,"base64url").toString("utf8"));
+ modified.priceKzt=1;
+ assert.equal(verifyShippingQuote(Buffer.from(JSON.stringify(modified)).toString("base64url")+"."+sig,context,secret,1001),null);
+ assert.equal(verifyShippingQuote(token,context,"wrong".repeat(10),1001),null);
+});
