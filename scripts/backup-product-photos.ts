@@ -89,7 +89,7 @@ async function main(){
  async function worker(){
  while(index<urls.length){
  const url=urls[index++];
- const previous=Object.hasOwn(prior,url)?prior[url]:undefined;
+ const previous=Object.prototype.hasOwnProperty.call(prior,url)?prior[url]:undefined;
  try{saved[url]=await download(url,previous);}
  catch(e){
  const ok=await intact(previous);
