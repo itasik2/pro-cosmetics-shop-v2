@@ -580,3 +580,11 @@ model ProductShippingPackage {
 
   @@id([productId, variantKey])
 }
+
+// Public geographic data only; never populate from customer orders.
+model AddressDirectoryEntry {
+  cityKey String
+  addressKey String
+  label String
+  @@id([cityKey, addressKey])
+}

@@ -115,3 +115,19 @@ test("shipping quote binds price, carrier, destination, cart and package",()=>{
  assert.equal(verifyShippingQuote(Buffer.from(JSON.stringify(modified)).toString("base64url")+"."+sig,context,secret,1001),null);
  assert.equal(verifyShippingQuote(token,context,"wrong".repeat(10),1001),null);
 });
+
+import { formatNationalPhone,normalizeCheckoutPhone } from "../lib/checkoutPhone";
+test("checkout phone normalizes local and pasted international numbers",()=>{
+ assert.equal(formatNationalPhone("+7 (700) 000-00-00"),"700 000 00 00");
+ assert.equal(normalizeCheckoutPhone("700 000 00 00"),"+77000000000");
+ assert.equal(normalizeCheckoutPhone("8 700 000 00 00"),"+77000000000");
+ assert.equal(normalizeCheckoutPhone("+7"),null);
+ assert.equal(normalizeCheckoutPhone("+1 700 000 00 00"),null);
+ assert.equal(normalizeCheckoutPhone("abc7000000000"),null);
+});
+
+import { addressKey } from "../lib/addressDirectory";
+test("address lookup normalizes Cyrillic and escapes no SQL wildcards",()=>{
+ assert.equal(addressKey("  Улица  ЛЁТНАЯ, 12/1 "), "улица лётная 12/1");
+ assert.equal(addressKey("100%_"),"100");
+});

@@ -2,6 +2,8 @@
 import { variantDisplayImage } from "../../lib/enrichment/variantImages";
 
 import Link from "next/link";
+import CheckoutAddress from "@/components/CheckoutAddress";
+import { formatNationalPhone, normalizeCheckoutPhone } from "@/lib/checkoutPhone";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSiteLocale, useUiText } from "@/components/LocaleProvider";
@@ -54,7 +56,11 @@ export default function CheckoutClient({
   deliveryPrice,
   deliveryTerms,
   messengerAvailability,
+  detectedCity,
+  suggestEnabled,
 }: {
+  detectedCity: string;
+  suggestEnabled: boolean;
   deliveryPrice: number | null;
   deliveryTerms: string;
   messengerAvailability: { whatsapp: boolean; telegram: boolean };
@@ -80,6 +86,8 @@ export default function CheckoutClient({
   const [messengerContact, setMessengerContact] = useState("");
   const deliveryType = "delivery" as const;
   const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const [addressDetails, setAddressDetails] = useState("");
   const [comment, setComment] = useState("");
   const [paymentMethod] = useState<"CASH" | "KASPI_TRANSFER">("KASPI_TRANSFER");
 
@@ -299,17 +307,19 @@ export default function CheckoutClient({
     setSubmitErr(null);
 
     const name = customerName.trim();
-    const ph = phone.trim();
+    const ph = normalizeCheckoutPhone(phone);
     const mail = email.trim();
     const addr = address.trim();
     let contact = messengerContact.trim();
 
     if (name.length < 2) return setSubmitErr(t("Укажите имя"));
-    if (ph.length < 6) return setSubmitErr(t("Укажите телефон"));
+    if (!ph) return setSubmitErr(t("Введите 10 цифр номера после +7"));
     if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
       return setSubmitErr(t("Проверьте правильность email"));
     }
     if (!mail && messenger === "WHATSAPP" && !contact) contact = ph;
+    if (city.trim().length < 2) return setSubmitErr(t("Укажите город"));
+    if ([city.trim(), addr, addressDetails.trim()].filter(Boolean).join(", ").length > 250) return setSubmitErr(t("Адрес слишком длинный"));
     if (addr.length < 5) {
       return setSubmitErr(t("Укажите адрес доставки"));
     }
@@ -329,7 +339,9 @@ export default function CheckoutClient({
           messengerContact:
             mail ? "" : messenger === "TELEGRAM" ? ph : contact,
           deliveryType,
+          city: city.trim(),
           address: addr,
+          addressDetails: addressDetails.trim(),
           comment: comment.trim(),
           paymentMethod,
           cart: cartSelected,
@@ -551,14 +563,12 @@ export default function CheckoutClient({
 
                 <label className="space-y-1">
                   <div className="text-sm text-gray-600">{t("Телефон *")}</div>
-                  <input
-                    className="w-full border rounded-xl px-3 py-2"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    type="tel"
-                    autoComplete="tel"
-                    placeholder="+7 ..."
-                  />
+                  <div className="flex items-center rounded-xl border px-3 py-2 gap-2">
+                    <span className="select-none">+7</span>
+                    <input className="min-w-0 flex-1 bg-transparent outline-none" value={phone}
+                      onChange={e=>setPhone(formatNationalPhone(e.target.value))}
+                      type="tel" inputMode="tel" autoComplete="tel-national" placeholder="___ ___ __ __" />
+                  </div>
                 </label>
 
                 <label className="space-y-1 sm:col-span-2">
@@ -625,7 +635,8 @@ export default function CheckoutClient({
                           className="w-full border rounded-xl px-3 py-2 bg-white"
                           value={messengerContact}
                           onChange={(e) => setMessengerContact(e.target.value)}
-                          placeholder={phone.trim() || "+7 ..."}
+                          type="tel" inputMode="tel" autoComplete="off"
+                          placeholder="+7 ___ ___ __ __"
                         />
                         <div className="text-xs text-gray-500">
                           {t("Если поле пустое, используем номер телефона, указанный выше.")}
@@ -649,16 +660,9 @@ export default function CheckoutClient({
                 <p className="mt-1 font-semibold">{deliveryPrice === null ? t("Стоимость доставки не включена в сумму товаров. Уточните её до оплаты.") : `Доставка: ${deliveryPrice === 0 ? t("бесплатно") : `${deliveryPrice.toLocaleString("ru-RU")} ₸`}`}</p>
                 <Link href={localizedHref("/delivery", locale)} target="_blank" className="mt-2 inline-block underline">{t("Доставка и оплата")}</Link>
               </div>
-              <label className="space-y-1">
-                <div className="text-sm text-gray-600">{t("Адрес доставки *")}</div>
-                <input
-                  className="w-full border rounded-xl px-3 py-2"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  autoComplete="street-address"
-                  placeholder={t("Город, улица, дом, квартира")}
-                />
-              </label>
+              <CheckoutAddress city={city} address={address} details={addressDetails}
+                onCity={setCity} onAddress={setAddress} onDetails={setAddressDetails}
+                detectedCity={detectedCity} suggestEnabled={suggestEnabled}/>
 
               <div className="text-sm font-semibold pt-1">{t("Оплата")}</div>
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
