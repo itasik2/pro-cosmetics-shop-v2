@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { buildOrderFromCart } from "@/lib/order";
 import { prisma } from "@/lib/prisma";
-import { makeCartKey, parseCartKey } from "@/lib/cartStorage";
+import { exactCart } from "@/lib/cartStorage";
+export { exactCart } from "@/lib/cartStorage";
 import { compareShipping } from "./quotes";
 import { resolveMeasuredPackages } from "./packageProfiles";
 
@@ -12,16 +13,6 @@ export const checkoutPreviewInput = z.object({
   cart:z.array(z.object({id:z.string().min(1).max(200).regex(/^[^:\s]+(?::[^:\s]+)?$/),qty:z.number().int().min(1).max(50)}).strict()).min(1).max(50),
 }).strict();
 
-export function exactCart(requested:Array<{id:string;qty:number}>,actual:Array<{productId:string;variantId:string|null;qty:number}>){
-  const expected=new Map<string,number>();
-  for(const item of requested){
-    const {productId,variantId}=parseCartKey(item.id);
-    const key=makeCartKey(productId,variantId);
-    if(expected.has(key))return false;
-    expected.set(key,item.qty);
-  }
-  return actual.length===expected.size&&new Set(actual.map(x=>makeCartKey(x.productId,x.variantId))).size===actual.length&&actual.every(x=>expected.get(makeCartKey(x.productId,x.variantId))===x.qty);
-}
 
 export async function previewCheckoutShipping(input:z.infer<typeof checkoutPreviewInput>){
  const built=await buildOrderFromCart(input.cart);
