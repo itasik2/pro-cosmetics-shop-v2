@@ -79,6 +79,9 @@ test("shipping preview rejects duplicates, clamped quantities, missing or replac
  const line={productId:"cream",variantId:"small",qty:2};
  const requested=[{id:"cream:small",qty:2}];
  assert.equal(exactCart(requested,[line]),true);
+ assert.equal(exactCart([{id:"cream:small:extra",qty:2}],[line]),false);
+ assert.equal(exactCart([{id:"cream:small",qty:2.5}],[line]),false);
+ assert.equal(exactCart([{id:"cream:small",qty:2},{id:"other:base",qty:1}],[line]),false);
  assert.equal(exactCart(requested,[{...line,qty:1}]),false);
  assert.equal(exactCart(requested,[{...line,variantId:"large"}]),false);
  assert.equal(exactCart(requested,[]),false);
