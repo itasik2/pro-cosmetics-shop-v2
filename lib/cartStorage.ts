@@ -129,3 +129,17 @@ export function clampCartToStock(stockMap: Map<string, number>) {
 
   if (changed) writeCart(next);
 }
+
+// Verify that no requested product, variant or quantity was substituted or clamped.
+export function exactCart(requested:Array<{id:string;qty:number}>,actual:Array<{productId:string;variantId:string|null;qty:number}>){
+  const expected=new Map<string,number>();
+  for(const item of requested){
+    if(!/^[^:\s]+(?::[^:\s]+)?$/.test(item.id)||!Number.isSafeInteger(item.qty)||item.qty<1)return false;
+    const {productId,variantId}=parseCartKey(item.id);
+    const key=makeCartKey(productId,variantId);
+    if(expected.has(key))return false;
+    expected.set(key,item.qty);
+  }
+  return actual.length===expected.size&&new Set(actual.map(x=>makeCartKey(x.productId,x.variantId))).size===actual.length&&actual.every(x=>expected.get(makeCartKey(x.productId,x.variantId))===x.qty);
+}
+
