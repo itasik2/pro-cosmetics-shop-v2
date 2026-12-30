@@ -5,6 +5,7 @@ export const revalidate = 0;
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { exactCart } from "@/lib/cartStorage";
 import { normalizeCheckoutPhone } from "@/lib/checkoutPhone";
 import { buildOrderFromCart, makeOrderNumber } from "@/lib/order";
 import {
@@ -31,14 +32,15 @@ const CheckoutSchema = z
     address: z.string().max(250).optional().or(z.literal("")),
     comment: z.string().max(500).optional().or(z.literal("")),
     paymentMethod: z.enum(["CASH", "KASPI_TRANSFER"]).default("KASPI_TRANSFER"),
+    expectedTotalAmount: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     cart: z
       .array(
         z.object({
-          id: z.string().min(1),
-          qty: z.number().int().positive(),
+          id: z.string().min(1).max(200).regex(/^[^:\s]+(?::[^:\s]+)?$/),
+          qty: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
         }),
       )
-      .min(1),
+      .min(1).max(200),
   })
   .superRefine((data, ctx) => {
     const email = String(data.email || "").trim();
@@ -112,9 +114,16 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!exactCart(data.cart, built.items)) {
+      return NextResponse.json({error: "cart_changed", message: "Состав или количество товаров изменились. Обновите корзину и проверьте заказ."}, {status: 409});
+    }
+
     // Delivery fee is configured by the store on the server, never trusted from the cart.
     const { deliveryPrice } = getStorePolicy();
     const totalAmount = built.total + (deliveryPrice ?? 0);
+    if (data.expectedTotalAmount !== undefined && data.expectedTotalAmount !== totalAmount) {
+      return NextResponse.json({error: "price_changed", message: "Стоимость заказа изменилась. Обновите корзину и проверьте сумму."}, {status: 409});
+    }
     const orderNumber = makeOrderNumber();
     const access = createOrderAccessToken(orderNumber);
     const paymentDueAt =
@@ -135,6 +144,7 @@ export async function POST(req: Request) {
         select: {
           id: true,
           stock: true,
+          price: true,
           variants: true,
         },
       });
@@ -149,6 +159,7 @@ export async function POST(req: Request) {
 
         if (!item.variantId) {
           if (product.stock < item.qty) throw new Error("out_of_stock");
+          if (product.price !== item.unitPrice) throw new Error("price_changed");
           continue;
         }
 
@@ -158,6 +169,7 @@ export async function POST(req: Request) {
         );
         if (!variant) throw new Error("variant_missing");
 
+        if (Math.trunc(Number(variant.price) || 0) !== item.unitPrice) throw new Error("price_changed");
         const variantStock = Math.trunc(Number(variant.stock) || 0);
         if (variantStock < item.qty) throw new Error("out_of_stock");
       }
@@ -324,6 +336,9 @@ export async function POST(req: Request) {
         },
         { status: 409 },
       );
+    }
+    if (message === "price_changed") {
+      return NextResponse.json({error: "price_changed", message: "Стоимость заказа изменилась. Обновите корзину и проверьте сумму."}, {status: 409});
     }
     if (message === "out_of_stock") {
       return NextResponse.json(
