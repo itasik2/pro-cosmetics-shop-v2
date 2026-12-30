@@ -345,6 +345,7 @@ export default function CheckoutClient({
           comment: comment.trim(),
           paymentMethod,
           cart: cartSelected,
+          expectedTotalAmount: payableTotal,
         }),
       });
 
